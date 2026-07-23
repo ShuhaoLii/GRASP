@@ -1,0 +1,110 @@
+# GRASP Base Configuration v3.0
+# Override per-dataset/domain in domain-specific configs.
+# Directory layout (LargeST / AGCRN convention):
+#   data/<sub>/<adj>.npy
+#   data/<sub>/<years>/his.npz
+#   data/<sub>/<years>/idx_{train,val,test}.npy
+
+# ─── Domain & Data ────────────────────────────────────────────────────────────
+data:
+  # Domain controls DSS selection.  One of: traffic / energy / meteorology / mobile
+  domain: traffic
+
+  dataset: CA              # Dataset key — must match dataloader registry
+  base_dir: data/          # Root data directory
+  years: "2019"            # Year subfolder (underscore-sep for multi-year: "2018_2019")
+  semantic_cache_dir: data/semantic_cache/
+
+  # ── Sequence config ──────────────────────────────────────────────────────
+  seq_len:    12           # T_in  — input history steps
+  horizon:    12           # T_out — forecast horizon
+  input_dim:  3            # Channels: speed + time_of_day + day_of_week
+  output_dim: 1            # Speed only (channel 0)
+  bs:         16           # Batch size per subgraph loader
+
+  # ── Adjacency processing ─────────────────────────────────────────────────
+  adj_sigma2:  0.1         # Gaussian kernel σ²
+  adj_epsilon: 0.5         # Threshold ε
+  adj_norm:    doubletransition   # normlap / symadj / doubletransition / identity
+
+# ─── Stage I: Semantic Graph Decomposition (SGD) ─────────────────────────────
+sgd:
+  # ── LLM backend: "vllm" (local) | "openai" | "deepseek" ─────────────────
+  llm_backend:    vllm
+  llm_model:      meta-llama/Llama-3-8B   # HF hub name (fallback for embedding)
+  llm_model_path: /path/to/local-LLM/Llama-3.1-8B
+  # API backend settings (used when llm_backend != vllm)
+  llm_api_key:    ""
+  llm_api_base:   ""                       # e.g. https://api.openai.com/v1/chat/completions
+  llm_api_model:  "gpt-4o"                 # or "deepseek-chat"
+  llm_device:  cuda
+  embed_dim:   128          # d': projected semantic embedding dimension
+  K:           8            # Number of partitions (override: set K_auto=true to let LLM decide)
+  K_auto:      false        # Let LLM+DSS decide K within K_range
+  r_hop:       2            # Overlap buffer hops for G_k^+
+
+  # Multi-constraint clustering loss weights
+  lambda_bal:  0.3          # ℒ_bal  — balance subgraph sizes
+  lambda_conn: 0.5          # ℒ_conn — connectivity constraint
+  lambda_cut:  0.2          # ℒ_cut  — minimise cross-partition edges
+
+  # Gumbel-Softmax annealing: τ: start → end over cluster_epochs
+  gumbel_tau_start: 5.0
+  gumbel_tau_end:   0.1
+  cluster_epochs:   100
+  cluster_lr:       1.0e-3
+
+# ─── Stage II: Experts & Router (SMR) ────────────────────────────────────────
+experts:
+  num_experts:  5           # M — must match DSS NUM_EXPERTS
+  hidden_dim:   64
+  num_layers:   3
+  dropout:      0.1
+  expert_pretrain_epochs: 100
+  expert_lr:    1.0e-3
+  # Expert-specific overrides
+  expert_d: { diffusion_steps: 2 }
+  expert_a: { num_heads: 4, attn_dropout: 0.1 }
+  expert_h: { hyperedge_hidden: 32 }
+  expert_l: {}
+  expert_g: { adaptive_adj: true }
+
+router:
+  feat_dim:        138      # 128 semantic + 5 statistical + 5 topological
+  hidden_dim:      256
+  num_experts:     5
+  sces_context_dim: 128     # d_c (SCES FiLM context dimension)
+  sces_hidden_dim:  256     # FiLM γ,β MLP hidden size
+  routing_epochs:  50
+  routing_lr:      5.0e-4
+  lambda_diversity: 0.1     # ℒ_diversity weight
+  hard_routing_inference: true   # argmax at inference (sparse activation)
+
+# ─── Stage III: Boundary-Aware Aggregation (BPA) ─────────────────────────────
+bpa:
+  attn_dim:          64
+  bfn_epochs:        30
+  bfn_lr:            2.0e-4
+  # flow_conservation: domain-conditional.
+  # True = both this flag AND DSS.flow_conservation_enabled must be True.
+  flow_conservation: false
+  lambda_flow:       0.01
+
+# ─── Online Adaptation ────────────────────────────────────────────────────────
+adaptation:
+  enable:             false
+  drift_window:       24    # Sliding window (steps) for drift detection
+  drift_threshold:    0.15  # MAE increase ratio to trigger update
+  light_update_params: sces # Only update SCES (0.2% params) by default
+  deep_update_trigger: event  # 'event' or 'drift'
+
+# ─── Training ─────────────────────────────────────────────────────────────────
+training:
+  seed:            2023
+  grad_clip:       5.0
+  patience:        20
+  checkpoint_dir:  checkpoints/
+  log_dir:         logs/
+
+# ─── Device (override via CLI --device) ──────────────────────────────────────
+device: ""   # Auto-detected if empty

@@ -1,0 +1,76 @@
+# configs/cityairq.yaml
+# DSS-3 Meteorology | China City Air Quality (209 nodes, MAGE benchmark)
+
+data:
+  domain:   meteorology
+  dataset:  CITYAIRQ
+  base_dir: data/
+  years:    "2019"
+  semantic_cache_dir: data/semantic_cache/
+  seq_len:    24            # hourly intervals
+  horizon:    24
+  input_dim:  1             # PM2.5 only (converted from ChinaCityAir labels)
+  output_dim: 1
+  bs:         256
+  adj_sigma2: 0.1
+  adj_epsilon: 0.5
+  adj_norm:   doubletransition
+
+sgd:
+  llm_model:      meta-llama/Llama-3-8B
+  llm_model_path: /path/to/local-LLM/Llama-3.1-8B
+  llm_device: cuda
+  embed_dim:  128
+  K:          3             # 209/3≈70 nodes/partition
+  K_auto:     false
+  r_hop:      0
+  lambda_bal:  0.3
+  lambda_cut:  0.2
+  gumbel_tau_start: 3.0
+  gumbel_tau_end:   0.1
+  cluster_epochs:   80
+  cluster_lr:       1.0e-3
+
+experts:
+  num_experts: 5
+  hidden_dim:  32
+  num_layers:  2
+  dropout:     0.1
+  expert_pretrain_epochs: 80
+  expert_lr:   1.0e-3
+  expert_d: { diffusion_steps: 3 }
+  expert_a: { num_heads: 4, attn_dropout: 0.1 }
+  expert_h: { hyperedge_hidden: 16 }
+  expert_l: {}
+  expert_g: { adaptive_adj: true }
+
+router:
+  feat_dim:         138
+  hidden_dim:       128
+  num_experts:      5
+  sces_context_dim: 128
+  sces_hidden_dim:  128
+  routing_epochs:   40
+  routing_lr:       1.0e-3
+  routing_patience: 10        # Phase2 早停: 连续5轮无提升即停
+  lambda_diversity: 0.1
+  hard_routing_inference: true
+
+bpa:
+  attn_dim:         32
+  bfn_epochs:       20
+  bfn_lr:           5.0e-4
+  flow_conservation: false
+  lambda_flow:      0.0
+
+adaptation:
+  enable: false
+
+training:
+  seed:           2023
+  grad_clip:      5.0
+  patience:       20
+  checkpoint_dir: checkpoints/cityairq/
+  log_dir:        logs/cityairq/
+
+device: ""

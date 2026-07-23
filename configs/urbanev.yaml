@@ -1,0 +1,77 @@
+# configs/energy.yaml
+# DSS-2 Energy | UrbanEV (1,688 nodes, MAGE benchmark)
+
+data:
+  domain:   energy
+  dataset:  URBANEV
+  base_dir: data/
+  years:    "2022"
+  semantic_cache_dir: data/semantic_cache/
+  seq_len:    24            # MAGE energy-domain protocol: 24h in/out
+  horizon:    24
+  input_dim:  1             # load consumption only
+  output_dim: 1
+  eval_null_val: nan        # EV: 0 = genuine idle (valid target) → don't mask in metrics
+  bs:         128
+  adj_sigma2: 0.1
+  adj_epsilon: 0.5
+  adj_norm:   doubletransition
+
+sgd:
+  llm_model:      meta-llama/Llama-3-8B
+  llm_model_path: /path/to/local-LLM/Llama-3.1-8B
+  llm_device: cuda
+  embed_dim:  128
+  K:          5             # 1688/5≈338 nodes/partition
+  K_auto:     false
+  r_hop:      0
+  lambda_bal:  0.3
+  lambda_cut:  0.2
+  gumbel_tau_start: 3.0
+  gumbel_tau_end:   0.1
+  cluster_epochs:   100
+  cluster_lr:       1.0e-3
+
+experts:
+  num_experts: 5
+  hidden_dim:  64
+  num_layers:  3
+  dropout:     0.1
+  expert_pretrain_epochs: 100
+  expert_lr:   1.0e-3
+  expert_d: { diffusion_steps: 2 }
+  expert_a: { num_heads: 4, attn_dropout: 0.1 }
+  expert_h: { hyperedge_hidden: 32 }
+  expert_l: {}
+  expert_g: { adaptive_adj: true }
+
+router:
+  feat_dim:         138
+  hidden_dim:       256
+  num_experts:      5
+  sces_context_dim: 128
+  sces_hidden_dim:  256
+  routing_epochs:   50
+  routing_lr:       1.0e-3
+  routing_patience: 10        # Phase2 早停: 连续5轮无提升即停
+  lambda_diversity: 0.1
+  hard_routing_inference: true
+
+bpa:
+  attn_dim:         64
+  bfn_epochs:       30
+  bfn_lr:           2.0e-4
+  flow_conservation: true    # DSS-Energy: node-level power balance ON
+  lambda_flow:      0.05     # stronger weight for energy conservation
+
+adaptation:
+  enable: false
+
+training:
+  seed:           2023
+  grad_clip:      5.0
+  patience:       20
+  checkpoint_dir: checkpoints/energy/
+  log_dir:        logs/energy/
+
+device: ""

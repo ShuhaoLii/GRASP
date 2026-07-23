@@ -1,0 +1,102 @@
+# configs/sd.yaml
+# LargeST — SD (San Diego, 716 nodes)
+# Minimal smoke-test config: smaller K, fewer epochs, larger batch size.
+
+data:
+  domain:   traffic
+  dataset:  SD
+  base_dir: data/
+  years:    "2019"
+  semantic_cache_dir: data/semantic_cache/
+  seq_len:    12
+  horizon:    12
+  input_dim:  3
+  output_dim: 1
+  add_time:      true     # dataloader 附加 ToD/DoW 通道(无需重转换数据)
+  steps_per_day: 288      # 5-min 间隔 → 一天 288 步
+  time_emb_dim:  32       # ToD/DoW/node 嵌入维度
+  bs:         192
+  adj_sigma2: 0.1
+  adj_epsilon: 0.5
+  adj_norm:   doubletransition
+
+sgd:
+  # ── LLM backend ─────────────────────────────────────────────────────────
+  # Default: DeepSeek API (no local model loading, fast startup)
+  llm_backend:    deepseek
+  llm_api_key:    ""
+  llm_api_base:   https://api.deepseek.com/chat/completions
+  llm_api_model:  deepseek-chat
+  # Embedding still uses local path (required for encode_nodes)
+  llm_model:      meta-llama/Llama-3.1-8B
+  llm_model_path: /path/to/local-LLM/Llama-3.1-8B
+  # Option A: local vLLM — change llm_backend to: vllm
+  # Option B: OpenAI GPT — change llm_backend to: openai
+  #   llm_api_base:  https://api.openai.com/v1/chat/completions
+  #   llm_api_model: gpt-4o
+  llm_device: cuda
+  embed_dim:  128
+  K:          4           # 716/4≈179 nodes/partition; balanced with spectral
+  K_auto:     false
+  r_hop:      0           # SD graph density=0.034 avg-degree~24; r_hop≥1 → full-graph explosion
+  partition_method: spectral   # "semantic" (SGD/LLM) or "spectral" (graph topology, normalized cut)
+  spectral_sem_weight: 0.2     # blend: 80% graph topology + 20% semantic similarity
+  partition_balance_ratio: 1.25     # 子图均衡: 每个分区≤ceil(ratio×N/K)节点; None=不约束
+  lambda_bal:  0.3
+  lambda_conn: 0.5
+  lambda_cut:  0.2
+  gumbel_tau_start: 5.0
+  gumbel_tau_end:   0.1
+  cluster_epochs:   30
+  cluster_lr:       5.0e-4
+
+experts:
+  num_experts: 6                      # M=6 library: D(0) A(1) H(2) L(3) G(4) STID(5)
+  hidden_dim:  128
+  num_layers:  4
+  dropout:     0.1
+  expert_pretrain_epochs: 200         # allow full convergence (early stop at patience=25)
+  expert_lr:   5.0e-4
+  warmup_epochs:        10            # Phase 1-prep: epochs per (expert, subgraph) warmup run
+  warmup_quick_batches: 100           # batches per warmup epoch (subset of training data)
+  expert_assignment:    null          # null=run warmup; e.g. [1,5,0,4]=skip warmup (cached)
+  expert_d:    { diffusion_steps: 2 }
+  expert_a:    { num_heads: 4 }
+  expert_h:    { hyperedge_hidden: 32 }
+  expert_l:    {}
+  expert_g:    { adaptive_adj: true }
+  expert_stid: { node_emb_dim: 32 }
+
+router:
+  feat_dim:         138
+  hidden_dim:       256
+  num_experts:      4               # K active experts (= sgd.K); router output dim
+  sces_context_dim: 128
+  sces_hidden_dim:  256
+  routing_epochs:   50
+  routing_lr:       1.0e-3
+  routing_patience: 10        # Phase2 早停: 连续5轮无提升即停
+  routing_tau_start: 1.0     # 路由温度退火(soft→sharp): 起始
+  routing_tau_end:   1.0     # 结束(更尖锐,偏向专长算子)
+  lambda_diversity: 0.01
+  hard_routing_inference: true
+
+bpa:
+  attn_dim:         64
+  bfn_epochs:       50
+  bfn_lr:           1.0e-4        # output_proj only (backbone frozen to avoid divergence)
+  bfn_patience:     3             # exit fast when Phase3 diverges; epoch-0 ckpt stays best
+  flow_conservation: true
+  lambda_flow:      0.01
+
+adaptation:
+  enable: false
+
+training:
+  seed:           2023
+  grad_clip:      5.0
+  patience:       25
+  checkpoint_dir: checkpoints/sd/
+  log_dir:        logs/sd/
+
+device: ""
